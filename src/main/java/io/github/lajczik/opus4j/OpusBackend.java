@@ -4,7 +4,7 @@ import java.nio.ByteBuffer;
 import java.nio.ShortBuffer;
 
 /**
- * Internal backend abstraction implemented by {@link JniOpusBackend} (Java 21+)
+ * Internal backend abstraction implemented by {@link JniOpusBackend} (Java 8+)
  * and {@code FfmOpusBackend} (Java 22+ Multi-Release overlay).
  */
 interface OpusBackend {
@@ -30,7 +30,7 @@ interface OpusBackend {
 
     int encodeBuffer(long encoder, ShortBuffer pcm, int frameSize, ByteBuffer out);
 
-    int encodeByteBuffer(long encoder, ByteBuffer pcmBytes, int frameSize, ByteBuffer out);
+    int encodeBytesBuffer(long encoder, ByteBuffer pcmBytes, int frameSize, ByteBuffer out);
 
     long createDecoder(int sampleRate, int channels, int[] errorOut);
 
@@ -48,5 +48,5 @@ interface OpusBackend {
 
     int decodeBuffer(long decoder, ByteBuffer in, ShortBuffer pcmOut, int frameSize, int decodeFec);
 
-    int decodeByteBuffer(long decoder, ByteBuffer in, ByteBuffer pcmOutBytes, int frameSize, int decodeFec);
+    int decodeBytesBuffer(long decoder, ByteBuffer in, ByteBuffer pcmOutBytes, int frameSize, int decodeFec);
 }

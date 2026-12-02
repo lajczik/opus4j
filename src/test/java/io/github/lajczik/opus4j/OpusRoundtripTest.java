@@ -168,4 +168,44 @@ class OpusRoundtripTest {
             assertTrue(outputRms > 4000.0, "Decoded RMS at offset too low: " + outputRms);
         }
     }
+
+    @Test
+    void roundtripDirectByteBufferPcmWithOffset() {
+        try (OpusEncoder encoder = new OpusEncoder(Opus.SAMPLE_RATE_48K, CHANNELS, Opus.APPLICATION_VOIP);
+             OpusDecoder decoder = new OpusDecoder(Opus.SAMPLE_RATE_48K, CHANNELS)) {
+
+            int padBytes = 16;
+            int pcmBytes = FRAME * CHANNELS * Short.BYTES;
+            ByteBuffer pcmIn = ByteBuffer.allocateDirect(padBytes + pcmBytes).order(ByteOrder.nativeOrder());
+            ByteBuffer encoded = ByteBuffer.allocateDirect(Opus.MAX_PACKET_SIZE);
+            ByteBuffer pcmOut = ByteBuffer.allocateDirect(padBytes + pcmBytes).order(ByteOrder.nativeOrder());
+
+            short[] tmp = new short[FRAME * CHANNELS];
+            for (int f = 0; f < 15; f++) {
+                fillSine440Hz(tmp, FRAME, CHANNELS, f);
+                pcmIn.clear();
+                pcmIn.position(padBytes);
+                for (int i = 0; i < tmp.length; i++) {
+                    pcmIn.putShort(tmp[i]);
+                }
+                pcmIn.position(padBytes);
+                pcmIn.limit(padBytes + pcmBytes);
+
+                encoded.clear();
+                int len = encoder.encode(pcmIn, FRAME, encoded);
+                assertTrue(len > 10);
+
+                encoded.position(0);
+                encoded.limit(len);
+                pcmOut.clear();
+                pcmOut.position(padBytes);
+                int decoded = decoder.decode(encoded, pcmOut, FRAME, false);
+                assertEquals(FRAME, decoded);
+            }
+            pcmOut.position(padBytes);
+            pcmOut.limit(padBytes + pcmBytes);
+            double outputRms = rms(pcmOut.asShortBuffer(), 0, FRAME * CHANNELS);
+            assertTrue(outputRms > 4000.0, "Decoded ByteBuffer PCM RMS too low: " + outputRms);
+        }
+    }
 }

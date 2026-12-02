@@ -117,7 +117,7 @@ jobs:
             ### Highlights
             - **Xiph.Org `libopus` 1.6.1** statically linked with ML weights disabled (`OPUS_DRED=OFF`, `OPUS_OSCE=OFF`, `OPUS_DEEP_PLC=OFF`) and portable runtime SIMD (SSE/AVX2, NEON).
             - **Multi-Release JAR (`Java 8+` JNI + `Java 22+` FFM)** with automatic JNI fallback.
-            - **Zero-Copy Netty `ByteBuf` (`NettyOpus`)** at 0 B/op heap allocation, with `io.netty:netty-buffer` strictly `compileOnly` (zero runtime dependencies).
+            - **Zero Runtime Dependencies** with 0 B/op allocation on direct `ByteBuffer`/`ShortBuffer` and raw off-heap address paths.
 
             ### Installation
 

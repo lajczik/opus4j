@@ -1,6 +1,7 @@
 package io.github.lajczik.opus4j;
 
 import java.nio.ByteBuffer;
+import java.nio.ReadOnlyBufferException;
 import java.nio.ShortBuffer;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -189,7 +190,7 @@ public final class Opus {
             int code = err[0] != OPUS_OK ? err[0] : OPUS_ALLOC_FAIL;
             throw new OpusException(code, b.strerror(code));
         }
-        HANDLES.put(handle, true, channels);
+        HANDLES.put(handle, true);
         return handle;
     }
 
@@ -223,7 +224,7 @@ public final class Opus {
             int code = err[0] != OPUS_OK ? err[0] : OPUS_ALLOC_FAIL;
             throw new OpusException(code, b.strerror(code));
         }
-        HANDLES.put(handle, false, channels);
+        HANDLES.put(handle, false);
         return handle;
     }
 
@@ -403,8 +404,34 @@ public final class Opus {
         if (pcm == null || out == null) {
             throw new IllegalArgumentException("Buffers must not be null");
         }
+        if (out.isReadOnly()) {
+            throw new ReadOnlyBufferException();
+        }
+        if (frameSize <= 0 || pcm.remaining() < frameSize) {
+            throw new IllegalArgumentException("Insufficient PCM samples for frameSize=" + frameSize);
+        }
         OpusBackend b = backend();
         return checkPositive(b, b.encodeBuffer(encoder, pcm, frameSize, out));
+    }
+
+    /**
+     * Zero-copy encode using direct {@link ByteBuffer} holding 16-bit native-endian PCM samples
+     * and direct {@link ByteBuffer} packet output, without mutating buffer positions.
+     *
+     * @return encoded packet size in bytes
+     */
+    public static int encode(long encoder, ByteBuffer pcm, int frameSize, ByteBuffer out) {
+        if (pcm == null || out == null) {
+            throw new IllegalArgumentException("Buffers must not be null");
+        }
+        if (out.isReadOnly()) {
+            throw new ReadOnlyBufferException();
+        }
+        if (frameSize <= 0 || pcm.remaining() < frameSize * Short.BYTES) {
+            throw new IllegalArgumentException("Insufficient PCM bytes for frameSize=" + frameSize);
+        }
+        OpusBackend b = backend();
+        return checkPositive(b, b.encodeBytesBuffer(encoder, pcm, frameSize, out));
     }
 
     /**
@@ -417,26 +444,34 @@ public final class Opus {
         if (pcmOut == null) {
             throw new IllegalArgumentException("pcmOut must not be null");
         }
+        if (pcmOut.isReadOnly()) {
+            throw new ReadOnlyBufferException();
+        }
+        if (frameSize <= 0 || pcmOut.remaining() < frameSize) {
+            throw new IllegalArgumentException("Insufficient PCM output capacity for frameSize=" + frameSize);
+        }
         OpusBackend b = backend();
         return checkPositive(b, b.decodeBuffer(decoder, in, pcmOut, frameSize, decodeFec));
     }
 
-    static int encodeByteBuffer(long encoder, ByteBuffer pcmBytes, int frameSize, ByteBuffer out) {
+    /**
+     * Zero-copy decode using direct {@link ByteBuffer} (or {@code null} for PLC) into a direct
+     * {@link ByteBuffer} receiving 16-bit native-endian PCM, without mutating buffer positions.
+     *
+     * @return decoded samples per channel
+     */
+    public static int decode(long decoder, ByteBuffer in, ByteBuffer pcmOut, int frameSize, int decodeFec) {
+        if (pcmOut == null) {
+            throw new IllegalArgumentException("pcmOut must not be null");
+        }
+        if (pcmOut.isReadOnly()) {
+            throw new ReadOnlyBufferException();
+        }
+        if (frameSize <= 0 || pcmOut.remaining() < frameSize * Short.BYTES) {
+            throw new IllegalArgumentException("Insufficient PCM output byte capacity for frameSize=" + frameSize);
+        }
         OpusBackend b = backend();
-        return checkPositive(b, b.encodeByteBuffer(encoder, pcmBytes, frameSize, out));
-    }
-
-    static int decodeByteBuffer(long decoder, ByteBuffer in, ByteBuffer pcmOutBytes, int frameSize, int decodeFec) {
-        OpusBackend b = backend();
-        return checkPositive(b, b.decodeByteBuffer(decoder, in, pcmOutBytes, frameSize, decodeFec));
-    }
-
-    static int encoderChannels(long encoder) {
-        return HANDLES.encoderChannels(encoder);
-    }
-
-    static int decoderChannels(long decoder) {
-        return HANDLES.decoderChannels(decoder);
+        return checkPositive(b, b.decodeBytesBuffer(decoder, in, pcmOut, frameSize, decodeFec));
     }
 
     private static void checkRc(OpusBackend b, int rc) {
@@ -453,27 +488,28 @@ public final class Opus {
     }
 
     /**
-     * Lock-free optimistic-read primitive {@code long -> int} table so handle channel lookups
-     * and {@link #reset(long)} dispatch allocate 0 bytes on the hot path.
+     * Lock-free optimistic-read primitive {@code long -> byte} table tracking encoder vs decoder handles
+     * for {@link #reset(long)} dispatch with 0 bytes allocated.
      */
     private static final class HandleRegistry {
-        private static final int ENCODER_FLAG = 0x4000_0000;
-        private static final int CHANNEL_MASK = 0x0000_FFFF;
+        private static final int KIND_DECODER = 1;
+        private static final int KIND_ENCODER = 2;
 
         private final StampedLock lock = new StampedLock();
         private long[] keys = new long[64];
-        private int[] values = new int[64];
+        private byte[] kinds = new byte[64];
         private int size;
 
-        void put(long handle, boolean isEncoder, int channels) {
-            int packed = (isEncoder ? ENCODER_FLAG : 0) | (channels & CHANNEL_MASK);
+        void put(long handle, boolean isEncoder) {
+            byte kind = (byte) (isEncoder ? KIND_ENCODER : KIND_DECODER);
             long stamp = lock.writeLock();
             try {
                 if ((size + 1) * 10 >= keys.length * 7) {
                     rehash(keys.length * 2);
                 }
-                insert(keys, values, handle, packed);
-                size++;
+                if (insert(keys, kinds, handle, kind)) {
+                    size++;
+                }
             } finally {
                 lock.unlockWrite(stamp);
             }
@@ -497,49 +533,23 @@ public final class Opus {
             }
         }
 
-        int encoderChannels(long handle) {
-            int packed = lookup(handle);
-            if ((packed & ENCODER_FLAG) != 0) {
-                int ch = packed & CHANNEL_MASK;
-                if (ch > 0) {
-                    return ch;
-                }
-            }
-            return CHANNELS_STEREO;
-        }
-
-        int decoderChannels(long handle) {
-            int packed = lookup(handle);
-            if (packed != 0 && (packed & ENCODER_FLAG) == 0) {
-                int ch = packed & CHANNEL_MASK;
-                if (ch > 0) {
-                    return ch;
-                }
-            }
-            return CHANNELS_STEREO;
-        }
-
         boolean isEncoder(long handle) {
-            return (lookup(handle) & ENCODER_FLAG) != 0;
-        }
-
-        private int lookup(long handle) {
             long stamp = lock.tryOptimisticRead();
             long[] ks = this.keys;
-            int[] vs = this.values;
+            byte[] vs = this.kinds;
             int val = probe(ks, vs, handle);
             if (lock.validate(stamp)) {
-                return val;
+                return val == KIND_ENCODER;
             }
             stamp = lock.readLock();
             try {
-                return probe(this.keys, this.values, handle);
+                return probe(this.keys, this.kinds, handle) == KIND_ENCODER;
             } finally {
                 lock.unlockRead(stamp);
             }
         }
 
-        private static int probe(long[] ks, int[] vs, long handle) {
+        private static int probe(long[] ks, byte[] vs, long handle) {
             int mask = ks.length - 1;
             int idx = mix(handle) & mask;
             while (true) {
@@ -554,14 +564,16 @@ public final class Opus {
             }
         }
 
-        private void insert(long[] ks, int[] vs, long handle, int packed) {
+        private static boolean insert(long[] ks, byte[] vs, long handle, byte kind) {
             int mask = ks.length - 1;
             int idx = mix(handle) & mask;
             while (ks[idx] != 0L && ks[idx] != handle) {
                 idx = (idx + 1) & mask;
             }
+            boolean isNew = ks[idx] == 0L;
             ks[idx] = handle;
-            vs[idx] = packed;
+            vs[idx] = kind;
+            return isNew;
         }
 
         private void deleteSlot(int idx, int mask) {
@@ -573,25 +585,25 @@ public final class Opus {
                         : (natural <= idx && natural > next);
                 if (wrap) {
                     keys[idx] = keys[next];
-                    values[idx] = values[next];
+                    kinds[idx] = kinds[next];
                     idx = next;
                 }
                 next = (next + 1) & mask;
             }
             keys[idx] = 0L;
-            values[idx] = 0;
+            kinds[idx] = 0;
         }
 
         private void rehash(int newCap) {
             long[] newKeys = new long[newCap];
-            int[] newVals = new int[newCap];
+            byte[] newKinds = new byte[newCap];
             for (int i = 0; i < keys.length; i++) {
                 if (keys[i] != 0L) {
-                    insert(newKeys, newVals, keys[i], values[i]);
+                    insert(newKeys, newKinds, keys[i], kinds[i]);
                 }
             }
             this.keys = newKeys;
-            this.values = newVals;
+            this.kinds = newKinds;
         }
 
         private static int mix(long z) {

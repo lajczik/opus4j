@@ -12,7 +12,7 @@ plugins {
 
 group = "io.github.lajczik"
 version = "1.0.0"
-description = "Lightweight, zero-dependency Java 8+ / FFM Java 22+ wrapper for Xiph.Org libopus 1.6.1 with zero-copy Netty ByteBuf support"
+description = "Lightweight, zero-dependency Java 8+ / FFM Java 22+ wrapper for Xiph.Org libopus 1.6.1"
 
 repositories {
     mavenCentral()
@@ -36,9 +36,6 @@ val java22 = sourceSets.create("java22") {
 }
 
 dependencies {
-    compileOnly("io.netty:netty-buffer:4.2.21.Final")
-
-    testImplementation("io.netty:netty-buffer:4.2.21.Final")
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

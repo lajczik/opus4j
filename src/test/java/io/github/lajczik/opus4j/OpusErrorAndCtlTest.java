@@ -1,7 +1,5 @@
 package io.github.lajczik.opus4j;
 
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -44,18 +42,6 @@ class OpusErrorAndCtlTest {
 
             OpusException ex = assertThrows(OpusException.class, () -> encoder.encode(pcm100, frame100ms, tiny));
             assertEquals(Opus.OPUS_BUFFER_TOO_SMALL, ex.getErrorCode());
-
-            ByteBuf nettyPcm = Unpooled.directBuffer(frame100ms * CHANNELS * Short.BYTES);
-            nettyPcm.writeZero(frame100ms * CHANNELS * Short.BYTES);
-            ByteBuf nettyTiny = Unpooled.directBuffer(1, 1);
-            try {
-                OpusException nettyEx = assertThrows(OpusException.class,
-                        () -> NettyOpus.encode(encoder, nettyPcm, frame100ms, nettyTiny));
-                assertEquals(Opus.OPUS_BUFFER_TOO_SMALL, nettyEx.getErrorCode());
-            } finally {
-                nettyPcm.release();
-                nettyTiny.release();
-            }
 
             // Decoding a 20 ms packet into a 10 ms output buffer triggers OPUS_BUFFER_TOO_SMALL in opus_decode
             short[] sine = new short[FRAME * CHANNELS];

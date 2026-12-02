@@ -1,7 +1,6 @@
 package io.github.lajczik.opus4j;
 
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -9,13 +8,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * Thread-safe {@link AutoCloseable} wrapper around a native {@code OpusEncoder}.
  * <p>
  * Supports zero-copy direct {@link ShortBuffer}/{@link ByteBuffer} encoding as well as
- * convenience {@code short[]}/{@code byte[]} array overloads. Calling {@link #close()} is idempotent.
+ * zero-allocation {@code short[]}/{@code byte[]} array overloads via {@link DirectScratch}.
+ * Calling {@link #close()} is idempotent.
  */
 public final class OpusEncoder implements AutoCloseable {
-    private static final ThreadLocal<ByteBuffer> SCRATCH_PCM =
-            ThreadLocal.withInitial(() -> ByteBuffer.allocateDirect(8192).order(ByteOrder.nativeOrder()));
-    private static final ThreadLocal<ByteBuffer> SCRATCH_OUT =
-            ThreadLocal.withInitial(() -> ByteBuffer.allocateDirect(Opus.MAX_PACKET_SIZE));
+    private static final ThreadLocal<DirectScratch> SCRATCH = DirectScratch.threadLocal();
 
     private final AtomicLong handle;
     private final int sampleRate;
@@ -119,7 +116,24 @@ public final class OpusEncoder implements AutoCloseable {
     }
 
     /**
-     * Convenience array-backed encode for {@code short[]} PCM frames.
+     * Zero-copy encode from direct {@link ByteBuffer} (16-bit native-endian PCM) to direct {@link ByteBuffer}.
+     *
+     * @return encoded packet length in bytes
+     */
+    public int encode(ByteBuffer pcm, int frameSize, ByteBuffer out) {
+        if (pcm == null || out == null) {
+            throw new IllegalArgumentException("Buffers must not be null");
+        }
+        int requiredBytes = frameSize * channels * Short.BYTES;
+        if (frameSize <= 0 || pcm.remaining() < requiredBytes) {
+            throw new IllegalArgumentException(
+                    "Insufficient PCM bytes: required=" + requiredBytes + ", remaining=" + pcm.remaining());
+        }
+        return Opus.encode(requireHandle(), pcm, frameSize, out);
+    }
+
+    /**
+     * Convenience array-backed encode for {@code short[]} PCM frames (0 B/op allocation).
      *
      * @return encoded packet length in bytes
      */
@@ -131,7 +145,7 @@ public final class OpusEncoder implements AutoCloseable {
     }
 
     /**
-     * Convenience array-backed encode with explicit offsets.
+     * Convenience array-backed encode with explicit offsets (0 B/op allocation).
      *
      * @return encoded packet length in bytes
      */
@@ -147,19 +161,25 @@ public final class OpusEncoder implements AutoCloseable {
             throw new IllegalArgumentException("Invalid output array range");
         }
         long enc = requireHandle();
+        DirectScratch scratch = SCRATCH.get();
 
-        int pcmBytes = requiredShorts * Short.BYTES;
-        ByteBuffer pcmBuf = ensureCapacity(SCRATCH_PCM, pcmBytes, true);
-        ByteBuffer outBuf = ensureCapacity(SCRATCH_OUT, Math.max(1, maxOutBytes), false);
+        ShortBuffer sb = scratch.pcmShortBuffer(requiredShorts);
+        ByteBuffer outBuf = scratch.packetBuffer(Math.max(1, maxOutBytes));
 
-        pcmBuf.clear();
-        ShortBuffer sb = pcmBuf.asShortBuffer();
+        sb.clear();
         sb.put(pcm, pcmOffset, requiredShorts);
         sb.flip();
 
-        outBuf.clear();
-        outBuf.limit(maxOutBytes);
-        int encoded = Opus.encode(enc, sb, frameSize, outBuf);
+        int encoded;
+        long pcmAddr = scratch.pcmAddress();
+        long outAddr = scratch.packetAddress();
+        if (pcmAddr != 0L && outAddr != 0L && maxOutBytes > 0) {
+            encoded = Opus.encodeAddress(enc, pcmAddr, frameSize, outAddr, maxOutBytes);
+        } else {
+            outBuf.clear();
+            outBuf.limit(maxOutBytes);
+            encoded = Opus.encode(enc, sb, frameSize, outBuf);
+        }
         outBuf.position(0);
         outBuf.limit(encoded);
         outBuf.get(out, outOffset, encoded);
@@ -180,17 +200,5 @@ public final class OpusEncoder implements AutoCloseable {
             throw new IllegalStateException("OpusEncoder is closed");
         }
         return h;
-    }
-
-    private static ByteBuffer ensureCapacity(ThreadLocal<ByteBuffer> holder, int requiredBytes, boolean nativeOrder) {
-        ByteBuffer buf = holder.get();
-        if (buf.capacity() < requiredBytes) {
-            buf = ByteBuffer.allocateDirect(requiredBytes);
-            if (nativeOrder) {
-                buf.order(ByteOrder.nativeOrder());
-            }
-            holder.set(buf);
-        }
-        return buf;
     }
 }

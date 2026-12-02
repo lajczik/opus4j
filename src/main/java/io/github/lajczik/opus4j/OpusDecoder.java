@@ -1,7 +1,6 @@
 package io.github.lajczik.opus4j;
 
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -9,14 +8,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * Thread-safe {@link AutoCloseable} wrapper around a native {@code OpusDecoder}.
  * <p>
  * Supports zero-copy direct {@link ByteBuffer}/{@link ShortBuffer} decoding, Packet Loss Concealment (PLC)
- * when input is {@code null}, and convenience {@code byte[]}/{@code short[]} array overloads.
- * Calling {@link #close()} is idempotent.
+ * when input is {@code null}, and zero-allocation {@code byte[]}/{@code short[]} array overloads
+ * via {@link DirectScratch}. Calling {@link #close()} is idempotent.
  */
 public final class OpusDecoder implements AutoCloseable {
-    private static final ThreadLocal<ByteBuffer> SCRATCH_IN =
-            ThreadLocal.withInitial(() -> ByteBuffer.allocateDirect(Opus.MAX_PACKET_SIZE));
-    private static final ThreadLocal<ByteBuffer> SCRATCH_PCM =
-            ThreadLocal.withInitial(() -> ByteBuffer.allocateDirect(8192).order(ByteOrder.nativeOrder()));
+    private static final ThreadLocal<DirectScratch> SCRATCH = DirectScratch.threadLocal();
 
     private final AtomicLong handle;
     private final int sampleRate;
@@ -87,14 +83,39 @@ public final class OpusDecoder implements AutoCloseable {
     }
 
     /**
-     * Zero-copy decode without FEC.
+     * Zero-copy decode without FEC into direct {@link ShortBuffer}.
      */
     public int decode(ByteBuffer in, ShortBuffer pcmOut, int frameSize) {
         return decode(in, pcmOut, frameSize, false);
     }
 
     /**
-     * Convenience array-backed decode ({@code in} may be {@code null} for PLC).
+     * Zero-copy decode from direct {@link ByteBuffer} (or {@code null} for PLC) into direct {@link ByteBuffer}
+     * receiving 16-bit native-endian PCM.
+     *
+     * @return decoded samples per channel
+     */
+    public int decode(ByteBuffer in, ByteBuffer pcmOut, int frameSize, boolean decodeFec) {
+        if (pcmOut == null) {
+            throw new IllegalArgumentException("pcmOut must not be null");
+        }
+        int requiredBytes = frameSize * channels * Short.BYTES;
+        if (frameSize <= 0 || pcmOut.remaining() < requiredBytes) {
+            throw new IllegalArgumentException(
+                    "Insufficient PCM byte output capacity: required=" + requiredBytes + ", remaining=" + pcmOut.remaining());
+        }
+        return Opus.decode(requireHandle(), in, pcmOut, frameSize, decodeFec ? 1 : 0);
+    }
+
+    /**
+     * Zero-copy decode without FEC into direct {@link ByteBuffer}.
+     */
+    public int decode(ByteBuffer in, ByteBuffer pcmOut, int frameSize) {
+        return decode(in, pcmOut, frameSize, false);
+    }
+
+    /**
+     * Convenience array-backed decode ({@code in} may be {@code null} for PLC, 0 B/op allocation).
      *
      * @return decoded samples per channel
      */
@@ -107,7 +128,7 @@ public final class OpusDecoder implements AutoCloseable {
     }
 
     /**
-     * Convenience array-backed decode with explicit offsets ({@code in} may be {@code null} for PLC).
+     * Convenience array-backed decode with explicit offsets ({@code in} may be {@code null} for PLC, 0 B/op allocation).
      *
      * @return decoded samples per channel
      */
@@ -125,21 +146,30 @@ public final class OpusDecoder implements AutoCloseable {
             throw new IllegalArgumentException("Invalid input array range");
         }
         long dec = requireHandle();
+        DirectScratch scratch = SCRATCH.get();
 
         ByteBuffer inBuf = null;
         if (in != null) {
-            inBuf = ensureCapacity(SCRATCH_IN, Math.max(1, inLength), false);
+            inBuf = scratch.packetBuffer(Math.max(1, inLength));
             inBuf.clear();
             inBuf.put(in, inOffset, inLength);
             inBuf.flip();
         }
 
-        ByteBuffer pcmBuf = ensureCapacity(SCRATCH_PCM, requiredShorts * Short.BYTES, true);
-        pcmBuf.clear();
-        ShortBuffer sb = pcmBuf.asShortBuffer();
-        sb.limit(requiredShorts);
+        ShortBuffer sb = scratch.pcmShortBuffer(requiredShorts);
+        int fecFlag = decodeFec ? 1 : 0;
+        int decodedSamples;
+        long pcmAddr = scratch.pcmAddress();
+        long pktAddr = scratch.packetAddress();
+        if (pcmAddr != 0L && (inBuf == null || pktAddr != 0L)) {
+            decodedSamples = Opus.decodeAddress(
+                    dec, inBuf != null ? pktAddr : 0L, inLength, pcmAddr, frameSize, fecFlag);
+        } else {
+            sb.clear();
+            sb.limit(requiredShorts);
+            decodedSamples = Opus.decode(dec, inBuf, sb, frameSize, fecFlag);
+        }
 
-        int decodedSamples = Opus.decode(dec, inBuf, sb, frameSize, decodeFec ? 1 : 0);
         sb.position(0);
         sb.limit(decodedSamples * channels);
         sb.get(pcmOut, pcmOutOffset, decodedSamples * channels);
@@ -160,17 +190,5 @@ public final class OpusDecoder implements AutoCloseable {
             throw new IllegalStateException("OpusDecoder is closed");
         }
         return h;
-    }
-
-    private static ByteBuffer ensureCapacity(ThreadLocal<ByteBuffer> holder, int requiredBytes, boolean nativeOrder) {
-        ByteBuffer buf = holder.get();
-        if (buf.capacity() < requiredBytes) {
-            buf = ByteBuffer.allocateDirect(requiredBytes);
-            if (nativeOrder) {
-                buf.order(ByteOrder.nativeOrder());
-            }
-            holder.set(buf);
-        }
-        return buf;
     }
 }

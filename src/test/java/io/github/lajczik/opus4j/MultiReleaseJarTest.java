@@ -7,18 +7,16 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Enumeration;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MultiReleaseJarTest {
@@ -42,7 +40,7 @@ class MultiReleaseJarTest {
     }
 
     @Test
-    void jarIsValidMultiReleaseWithZeroNettyLeakageInCore() throws Exception {
+    void jarIsValidMultiReleaseWithoutOptionalThirdPartyClasses() throws Exception {
         String jarPathProp = System.getProperty("opus4j.jar.path");
         assertNotNull(jarPathProp, "opus4j.jar.path system property must be set");
         Path jarPath = Paths.get(jarPathProp);
@@ -56,12 +54,11 @@ class MultiReleaseJarTest {
             JarEntry ffmClass = jf.getJarEntry("META-INF/versions/22/io/github/lajczik/opus4j/FfmOpusBackend.class");
             JarEntry factory22 = jf.getJarEntry("META-INF/versions/22/io/github/lajczik/opus4j/OpusBackendFactory.class");
             JarEntry opusCore = jf.getJarEntry("io/github/lajczik/opus4j/Opus.class");
-            JarEntry nettyClass = jf.getJarEntry("io/github/lajczik/opus4j/NettyOpus.class");
 
             assertNotNull(ffmClass, "Missing FfmOpusBackend in META-INF/versions/22");
             assertNotNull(factory22, "Missing OpusBackendFactory in META-INF/versions/22");
             assertNotNull(opusCore, "Missing Opus.class at JAR root");
-            assertNotNull(nettyClass, "Missing NettyOpus.class at JAR root");
+            assertNull(jf.getJarEntry("io/github/lajczik/opus4j/NettyOpus.class"));
 
             try (InputStream is = jf.getInputStream(ffmClass)) {
                 assertEquals(66, readMajorVersion(readAll(is)));
@@ -71,22 +68,6 @@ class MultiReleaseJarTest {
             }
             try (InputStream is = jf.getInputStream(opusCore)) {
                 assertEquals(52, readMajorVersion(readAll(is)));
-            }
-
-            // Verify only NettyOpus references io/netty/buffer/ByteBuf
-            Enumeration<JarEntry> entries = jf.entries();
-            while (entries.hasMoreElements()) {
-                JarEntry entry = entries.nextElement();
-                if (!entry.isDirectory() && entry.getName().endsWith(".class")
-                        && !entry.getName().endsWith("NettyOpus.class")) {
-                    byte[] bytes;
-                    try (InputStream is = jf.getInputStream(entry)) {
-                        bytes = readAll(is);
-                    }
-                    String ascii = new String(bytes, StandardCharsets.ISO_8859_1);
-                    assertFalse(ascii.contains("io/netty/"),
-                            "Non-Netty class references io.netty: " + entry.getName());
-                }
             }
         }
     }

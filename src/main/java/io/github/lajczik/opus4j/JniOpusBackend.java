@@ -119,7 +119,7 @@ final class JniOpusBackend {
         }
 
         @Override
-        public int encodeByteBuffer(long encoder, ByteBuffer pcmBytes, int frameSize, ByteBuffer out) {
+        public int encodeBytesBuffer(long encoder, ByteBuffer pcmBytes, int frameSize, ByteBuffer out) {
             if (!pcmBytes.isDirect() || !out.isDirect()) {
                 throw new IllegalArgumentException("Both pcmBytes and out buffers must be direct");
             }
@@ -176,7 +176,7 @@ final class JniOpusBackend {
         }
 
         @Override
-        public int decodeByteBuffer(long decoder, ByteBuffer in, ByteBuffer pcmOutBytes, int frameSize, int decodeFec) {
+        public int decodeBytesBuffer(long decoder, ByteBuffer in, ByteBuffer pcmOutBytes, int frameSize, int decodeFec) {
             if (!pcmOutBytes.isDirect() || (in != null && !in.isDirect())) {
                 throw new IllegalArgumentException("Buffers must be direct");
             }

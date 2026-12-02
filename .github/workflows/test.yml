@@ -124,8 +124,8 @@ jobs:
           ./gradlew generatePomFileForReleasePublication --no-daemon
           POM="build/publications/Release/pom-default.xml"
           cat "$POM"
-          if grep -q "netty-buffer" "$POM"; then
-            echo "ERROR: netty-buffer leaked into POM dependencies!"
+          if grep -q "<dependencies>" "$POM"; then
+            echo "ERROR: unexpected dependencies found in POM!"
             exit 1
           fi
           JAR=$(ls build/libs/opus4j-*.jar | grep -vE '(-sources|-javadoc)\.jar$' | head -n 1)
