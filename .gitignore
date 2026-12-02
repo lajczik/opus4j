@@ -4,13 +4,12 @@ build/
 out/
 !gradle/wrapper/gradle-wrapper.jar
 
-# Native / CMake builds & staged binaries
+# Native / CMake builds
 native/build/
 native/cmake-build-*/
 cmake-build-*/
 CMakeFiles/
 CMakeCache.txt
-src/main/resources/natives/
 *.dll
 *.so
 *.so.*
@@ -21,7 +20,11 @@ src/main/resources/natives/
 *.obj
 *.exp
 
-# Keep native linker export files tracked
+# Keep bundled prebuilt natives & linker export maps tracked
+!src/main/resources/natives/
+!src/main/resources/natives/**/*.dll
+!src/main/resources/natives/**/*.so
+!src/main/resources/natives/**/*.dylib
 !native/src/opus4j.exp
 !native/src/opus4j.def
 !native/src/opus4j.map
