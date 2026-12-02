@@ -61,33 +61,33 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
+
+      - name: Setup JDK 8
+        if: matrix.run_java8
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '8'
 
       - name: Setup JDK 21 and FFM JDK
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: |
             21
             ${{ matrix.ffm_java }}
 
-      - name: Setup JDK 8
-        if: matrix.run_java8
-        uses: actions/setup-java@v5
-        with:
-          distribution: 'temurin'
-          java-version: '8'
-
       - name: Download all native libraries (from current run)
         if: github.event_name != 'workflow_dispatch' || inputs.rebuild_natives
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: opus4j-all-platforms
           path: src/main/resources/natives
 
       - name: Download all native libraries (from latest successful run)
         if: github.event_name == 'workflow_dispatch' && !inputs.rebuild_natives
-        uses: dawidd6/action-download-artifact@v6
+        uses: dawidd6/action-download-artifact@v28
         with:
           workflow: build-natives.yml
           name: opus4j-all-platforms
@@ -99,7 +99,7 @@ jobs:
         run: find src/main/resources/natives -type f -exec ls -lh {} +
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Build Multi-Release JAR & run tests on FFM JDK (${{ matrix.ffm_java }})
         run: ./gradlew check --no-daemon -PbuildJavaVersion=${{ matrix.ffm_java }} -PtestJavaVersion=${{ matrix.ffm_java }}
@@ -115,8 +115,8 @@ jobs:
         if: matrix.platform == 'linux-x64'
         shell: bash
         run: |
-          ./gradlew generatePomFileForMavenJavaPublication --no-daemon
-          POM="build/publications/mavenJava/pom-default.xml"
+          ./gradlew generatePomFileForReleasePublication --no-daemon
+          POM="build/publications/Release/pom-default.xml"
           cat "$POM"
           if grep -q "netty-buffer" "$POM"; then
             echo "ERROR: netty-buffer leaked into POM dependencies!"
@@ -128,7 +128,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-${{ matrix.platform }}
           path: |

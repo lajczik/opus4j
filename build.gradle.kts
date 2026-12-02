@@ -6,6 +6,7 @@ plugins {
     `java-library`
     `maven-publish`
     signing
+    id("com.gradleup.nmcp") version "1.6.2"
     id("com.gradleup.nmcp.aggregation") version "1.6.2"
 }
 
@@ -41,6 +42,8 @@ dependencies {
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+
+    nmcpAggregation(project(":"))
 }
 
 tasks.withType<JavaCompile>().configureEach {
@@ -69,6 +72,7 @@ tasks.named<Jar>("jar") {
     manifest {
         attributes(
             "Multi-Release" to "true",
+            "Automatic-Module-Name" to "io.github.lajczik.opus4j",
             "Implementation-Title" to project.name,
             "Implementation-Version" to project.version.toString(),
             "Enable-Native-Access" to "ALL-UNNAMED"
@@ -276,56 +280,92 @@ tasks.check {
     dependsOn(verifyBytecodeVersions, verifyMultiReleaseJar)
 }
 
-publishing {
-    publications {
-        create<MavenPublication>("mavenJava") {
-            from(components["java"])
-            pom {
-                name.set("opus4j")
-                description.set(project.description)
-                url.set("https://github.com/lajczik/opus4j")
-                licenses {
-                    license {
-                        name.set("MIT License")
-                        url.set("https://opensource.org/licenses/MIT")
-                    }
-                }
-                developers {
-                    developer {
-                        id.set("lajczik")
-                        name.set("lajczik")
-                    }
-                }
-                scm {
-                    connection.set("scm:git:git://github.com/lajczik/opus4j.git")
-                    developerConnection.set("scm:git:ssh://github.com:lajczik/opus4j.git")
-                    url.set("https://github.com/lajczik/opus4j")
-                }
-            }
+////////////////////////////////////
+//                                //
+//    Publishing And Signing      //
+//                                //
+////////////////////////////////////
+
+fun MavenPom.populate() {
+    packaging = "jar"
+    name.set(project.name)
+    description.set(project.description)
+    url.set("https://github.com/lajczik/opus4j")
+    scm {
+        url.set("https://github.com/lajczik/opus4j")
+        connection.set("scm:git:git://github.com/lajczik/opus4j.git")
+        developerConnection.set("scm:git:ssh://git@github.com:lajczik/opus4j.git")
+    }
+    licenses {
+        license {
+            name.set("MIT License")
+            url.set("https://opensource.org/licenses/MIT")
+            distribution.set("repo")
+        }
+    }
+    developers {
+        developer {
+            id.set("lajczik")
+            name.set("lajczik")
+            email.set("lajczik@gmail.com")
         }
     }
 }
 
-signing {
-    val signingKey = System.getenv("SIGNING_KEY")
-    val signingPassword = System.getenv("SIGNING_PASSWORD")
-    isRequired = !signingKey.isNullOrBlank()
-    if (!signingKey.isNullOrBlank()) {
-        useInMemoryPgpKeys(signingKey, signingPassword ?: "")
-        sign(publishing.publications["mavenJava"])
+val mavenCentralUsername: String? = (findProperty("mavenCentralUsername") as String?)
+    ?: (findProperty("centralPortalUsername") as String?)
+    ?: System.getenv("CENTRAL_PORTAL_USERNAME")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("MAVENCENTRAL_USERNAME")?.takeIf { it.isNotBlank() }
+val mavenCentralPassword: String? = (findProperty("mavenCentralPassword") as String?)
+    ?: (findProperty("centralPortalPassword") as String?)
+    ?: System.getenv("CENTRAL_PORTAL_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("MAVENCENTRAL_TOKEN")?.takeIf { it.isNotBlank() }
+val gpgSecretKey: String? = (findProperty("signingKey") as String?)
+    ?: System.getenv("SIGNING_KEY")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("GPG_SECRET_KEY")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("GPG_PRIVATE_KEY")?.takeIf { it.isNotBlank() }
+val gpgPassphrase: String? = (findProperty("signingPassword") as String?)
+    ?: System.getenv("SIGNING_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("GPG_PASSPHRASE")?.takeIf { it.isNotBlank() }
+
+val stagingDirectory = layout.buildDirectory.dir("staging-deploy").get()
+
+publishing {
+    publications {
+        register<MavenPublication>("Release") {
+            from(components["java"])
+
+            artifactId = project.name
+            groupId = project.group as String
+            version = project.version as String
+
+            pom.populate()
+        }
+    }
+}
+
+if (gpgSecretKey != null) {
+    signing {
+        val formattedKey = if (!gpgSecretKey.contains("-----BEGIN PGP PRIVATE KEY BLOCK-----")) {
+            val cleanKey = gpgSecretKey.trim().replace("\\r?\\n".toRegex(), "")
+            "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n$cleanKey\n-----END PGP PRIVATE KEY BLOCK-----"
+        } else {
+            gpgSecretKey
+        }
+        useInMemoryPgpKeys(formattedKey, gpgPassphrase ?: "")
+        sign(publishing.publications)
     }
 }
 
 nmcpAggregation {
-    centralPortal {
-        username = providers.environmentVariable("CENTRAL_PORTAL_USERNAME")
-            .orElse(providers.gradleProperty("centralPortalUsername"))
-            .orElse("")
-        password = providers.environmentVariable("CENTRAL_PORTAL_PASSWORD")
-            .orElse(providers.gradleProperty("centralPortalPassword"))
-            .orElse("")
-        publishingType = "AUTOMATIC"
+    localRepository {
+        name = "staging-deploy"
+        path = stagingDirectory.asFile.path
     }
 
-    publishAllProjectsProbablyBreakingProjectIsolation()
+    centralPortal {
+        username.set(mavenCentralUsername ?: "")
+        password.set(mavenCentralPassword ?: "")
+        publishingType = "AUTOMATIC"
+    }
 }
