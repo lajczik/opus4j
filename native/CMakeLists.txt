@@ -22,6 +22,15 @@ set(OPUS_ENABLE_FLOAT_API ON CACHE BOOL "" FORCE)
 set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 
+# On Windows ARM64, OpusConfig.cmake only checks lowercase "aarch64" and misses "ARM64",
+# leaving OPUS_MAY_HAVE_NEON=ON so armcpu.c executes 32-bit ARMv7 __emit opcodes inside
+# __try/__except — which HotSpot's Vectored Exception Handler intercepts and aborts on.
+# NEON is mandatory on AArch64, so force-presume NEON and disable runtime __emit probing.
+if(WIN32 AND (CMAKE_SYSTEM_PROCESSOR MATCHES "(ARM64|aarch64)" OR CMAKE_GENERATOR_PLATFORM MATCHES "(ARM64|arm64)"))
+    set(OPUS_MAY_HAVE_NEON OFF CACHE BOOL "" FORCE)
+    set(OPUS_PRESUME_NEON ON CACHE BOOL "" FORCE)
+endif()
+
 FetchContent_Declare(
     opus
     GIT_REPOSITORY https://github.com/xiph/opus.git
