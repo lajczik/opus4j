@@ -17,9 +17,13 @@ repositories {
     mavenCentral()
 }
 
+val buildJavaVersion = providers.gradleProperty("buildJavaVersion")
+    .map { it.toInt() }
+    .orElse(25)
+
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(25)
+        languageVersion = JavaLanguageVersion.of(buildJavaVersion.get())
     }
     withSourcesJar()
     withJavadocJar()

@@ -36,33 +36,51 @@ jobs:
         include:
           - os: windows-latest
             platform: windows-x64
+            ffm_java: '25'
+            run_java8: true
           - os: windows-11-arm
             platform: windows-arm64
+            ffm_java: '23'
+            run_java8: false
           - os: macos-15-intel
             platform: macos-x64
+            ffm_java: '25'
+            run_java8: true
           - os: macos-latest
             platform: macos-arm64
+            ffm_java: '25'
+            run_java8: false
           - os: ubuntu-22.04
             platform: linux-x64
+            ffm_java: '25'
+            run_java8: true
           - os: ubuntu-22.04-arm
             platform: linux-arm64
+            ffm_java: '25'
+            run_java8: false
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Setup JDK 8, JDK 21, and JDK 25
-        uses: actions/setup-java@v4
+      - name: Setup JDK 21 and FFM JDK
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: |
-            8
             21
-            25
+            ${{ matrix.ffm_java }}
+
+      - name: Setup JDK 8
+        if: matrix.run_java8
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '8'
 
       - name: Download all native libraries (from current run)
         if: github.event_name != 'workflow_dispatch' || inputs.rebuild_natives
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: opus4j-all-platforms
           path: src/main/resources/natives
@@ -83,14 +101,15 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Multi-Release JAR & run tests on Java 25 (FFM + Interop)
-        run: ./gradlew check --no-daemon -PtestJavaVersion=25
+      - name: Build Multi-Release JAR & run tests on FFM JDK (${{ matrix.ffm_java }})
+        run: ./gradlew check --no-daemon -PbuildJavaVersion=${{ matrix.ffm_java }} -PtestJavaVersion=${{ matrix.ffm_java }}
 
       - name: Run full test suite on Java 21 (pure JNI)
-        run: ./gradlew test --no-daemon -PtestJavaVersion=21 --rerun-tasks
+        run: ./gradlew test --no-daemon -PbuildJavaVersion=${{ matrix.ffm_java }} -PtestJavaVersion=21 --rerun-tasks
 
       - name: Run full test suite on Java 8 (pure JNI)
-        run: ./gradlew test --no-daemon -PtestJavaVersion=8 --rerun-tasks
+        if: matrix.run_java8
+        run: ./gradlew test --no-daemon -PbuildJavaVersion=${{ matrix.ffm_java }} -PtestJavaVersion=8 --rerun-tasks
 
       - name: Verify JAR contents and zero runtime dependencies in POM
         if: matrix.platform == 'linux-x64'
@@ -109,7 +128,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: test-results-${{ matrix.platform }}
           path: |

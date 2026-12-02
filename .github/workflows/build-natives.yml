@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 env:
-  JAVA_VERSION: '25'
+  JAVA_VERSION: '21'
 
 jobs:
   # ============================================
@@ -30,10 +30,10 @@ jobs:
             cmake_arch: ARM64
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Java (JNI headers)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: ${{ env.JAVA_VERSION }}
@@ -53,7 +53,7 @@ jobs:
           fi
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: opus4j-windows-${{ matrix.arch }}
           path: staged/windows-${{ matrix.arch }}/opus4j.dll
@@ -77,10 +77,10 @@ jobs:
             cmake_osx_arch: arm64
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Java (JNI headers)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: ${{ env.JAVA_VERSION }}
@@ -103,7 +103,7 @@ jobs:
           nm -gU "staged/macos-${{ matrix.arch }}/libopus4j.dylib" | grep -E "opus_encoder_create|opus_encode|opus_decode|Java_io_github_lajczik_opus4j"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: opus4j-macos-${{ matrix.arch }}
           path: staged/macos-${{ matrix.arch }}/libopus4j.dylib
@@ -126,10 +126,10 @@ jobs:
             arch: arm64
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Java (JNI headers)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: ${{ env.JAVA_VERSION }}
@@ -154,7 +154,7 @@ jobs:
           nm -D --defined-only "staged/linux-${{ matrix.arch }}/libopus4j.so" | grep -E "opus_encoder_create|opus_encode|opus_decode|Java_io_github_lajczik_opus4j"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: opus4j-linux-${{ matrix.arch }}
           path: staged/linux-${{ matrix.arch }}/libopus4j.so
@@ -173,7 +173,7 @@ jobs:
 
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           pattern: opus4j-*
           path: native-libraries
@@ -192,7 +192,7 @@ jobs:
           find collected -type f -exec ls -lh {} +
 
       - name: Upload collected libraries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: opus4j-all-platforms
           path: collected/
@@ -204,7 +204,7 @@ jobs:
           cat SHA256SUMS
 
       - name: Upload checksums
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: opus4j-checksums
           path: SHA256SUMS
