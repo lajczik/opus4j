@@ -51,7 +51,7 @@ Designed specifically for latency-sensitive audio pipelines such as **Discord / 
 
 ```kotlin
 dependencies {
-    implementation("io.github.lajczik:opus4j:1.0.0")
+    implementation("io.github.lajczik:opus4j:1.0.1")
 }
 ```
 
@@ -61,7 +61,7 @@ dependencies {
 <dependency>
     <groupId>io.github.lajczik</groupId>
     <artifactId>opus4j</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
 </dependency>
 ```
 

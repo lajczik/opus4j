@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "io.github.lajczik"
-version = "1.0.0"
+version = "1.0.1"
 description = "Lightweight, zero-dependency Java 8+ / FFM Java 22+ wrapper for Xiph.Org libopus 1.6.1"
 
 repositories {
