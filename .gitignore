@@ -1,0 +1,50 @@
+# Gradle
+.gradle/
+build/
+out/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Native / CMake builds & staged binaries
+native/build/
+native/cmake-build-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+src/main/resources/natives/
+*.dll
+*.so
+*.so.*
+*.dylib
+*.lib
+*.a
+*.o
+*.obj
+*.exp
+
+# Keep native linker export files tracked
+!native/src/opus4j.exp
+!native/src/opus4j.def
+!native/src/opus4j.map
+
+# IDEs & Editors
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# Secrets / local overrides
+local.properties
+*.jks
+*.keystore
+*.asc
+
+# OS & JVM crash logs
+.DS_Store
+Thumbs.db
+desktop.ini
+hs_err_pid*.log
+replay_pid*.log
