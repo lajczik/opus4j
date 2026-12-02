@@ -19,7 +19,7 @@
 
 ## 🌟 Overview
 
-**Opus4j** bridges modern Java applications directly to **[Xiph.Org `libopus` 1.6.1](https://opus-codec.org/)** with **zero dependencies** (no JNA, no LWJGL, no SLF4J, no Netty). It ships as a **Multi-Release JAR** that targets **Java 8+** via pure JNI and automatically activates **Java 22+ Foreign Function & Memory (FFM, JEP 454)** on newer runtimes — calling exported `opus_*` C symbols directly, with seamless automatic fallback to JNI if FFM native access is restricted (`IllegalCallerException`).
+**Opus4j** bridges modern Java applications directly to **[Xiph.Org `libopus` 1.6.1](https://opus-codec.org/)** with **zero dependencies**. It ships as a **Multi-Release JAR** that targets **Java 8+** via pure JNI and automatically activates **Java 22+ Foreign Function & Memory (FFM, JEP 454)** on newer runtimes — calling exported `opus_*` C symbols directly, with seamless automatic fallback to JNI if FFM native access is restricted (`IllegalCallerException`).
 
 Designed specifically for latency-sensitive audio pipelines such as **Discord / JDA voice bots** (48 kHz stereo, 20 ms frames), `Opus4j` provides direct NIO buffer (`ShortBuffer`/`ByteBuffer`) and raw `long` memory-address bindings verified at **0 bytes/op** heap allocation.
 

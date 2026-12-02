@@ -16,7 +16,6 @@ import java.util.jar.Manifest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MultiReleaseJarTest {
@@ -58,7 +57,6 @@ class MultiReleaseJarTest {
             assertNotNull(ffmClass, "Missing FfmOpusBackend in META-INF/versions/22");
             assertNotNull(factory22, "Missing OpusBackendFactory in META-INF/versions/22");
             assertNotNull(opusCore, "Missing Opus.class at JAR root");
-            assertNull(jf.getJarEntry("io/github/lajczik/opus4j/NettyOpus.class"));
 
             try (InputStream is = jf.getInputStream(ffmClass)) {
                 assertEquals(66, readMajorVersion(readAll(is)));
