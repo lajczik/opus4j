@@ -1,0 +1,211 @@
+name: Build Native Libraries
+
+on:
+  workflow_call:
+    outputs:
+      artifact-name:
+        description: "Name of the artifact containing all native libraries"
+        value: opus4j-all-platforms
+  workflow_dispatch:
+
+env:
+  JAVA_VERSION: '25'
+
+jobs:
+  # ============================================
+  # Windows Build (matrix for x64 and arm64)
+  # ============================================
+  build-windows:
+    name: build-windows (${{ matrix.os }}, ${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+            cmake_arch: x64
+          - os: windows-11-arm
+            arch: arm64
+            cmake_arch: ARM64
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Java (JNI headers)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Build native library
+        shell: bash
+        run: |
+          cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release -A ${{ matrix.cmake_arch }}
+          cmake --build native/build --config Release --parallel
+          mkdir -p "staged/windows-${{ matrix.arch }}"
+          cp "native/build/Release/opus4j.dll" "staged/windows-${{ matrix.arch }}/opus4j.dll"
+          ls -lh "staged/windows-${{ matrix.arch }}/opus4j.dll"
+          SIZE=$(wc -c < "staged/windows-${{ matrix.arch }}/opus4j.dll")
+          if [ "$SIZE" -gt 1500000 ]; then
+            echo "Native binary unexpectedly large ($SIZE bytes); check ML flags"
+            exit 1
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: opus4j-windows-${{ matrix.arch }}
+          path: staged/windows-${{ matrix.arch }}/opus4j.dll
+          retention-days: 7
+
+  # ============================================
+  # macOS Build (matrix for x64 and arm64)
+  # ============================================
+  build-macos:
+    name: build-macos (${{ matrix.os }}, ${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            arch: x64
+            cmake_osx_arch: x86_64
+          - os: macos-latest
+            arch: arm64
+            cmake_osx_arch: arm64
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Java (JNI headers)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Ensure CMake
+        run: command -v cmake >/dev/null 2>&1 || brew install cmake
+
+      - name: Build native library
+        run: |
+          cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=${{ matrix.cmake_osx_arch }}
+          cmake --build native/build --config Release --parallel
+          mkdir -p "staged/macos-${{ matrix.arch }}"
+          cp "native/build/libopus4j.dylib" "staged/macos-${{ matrix.arch }}/libopus4j.dylib"
+          ls -lh "staged/macos-${{ matrix.arch }}/libopus4j.dylib"
+          SIZE=$(wc -c < "staged/macos-${{ matrix.arch }}/libopus4j.dylib")
+          if [ "$SIZE" -gt 1500000 ]; then
+            echo "Native binary unexpectedly large ($SIZE bytes); check ML flags"
+            exit 1
+          fi
+          nm -gU "staged/macos-${{ matrix.arch }}/libopus4j.dylib" | grep -E "opus_encoder_create|opus_encode|opus_decode|Java_io_github_lajczik_opus4j"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: opus4j-macos-${{ matrix.arch }}
+          path: staged/macos-${{ matrix.arch }}/libopus4j.dylib
+          retention-days: 7
+
+  # ============================================
+  # Linux Build (matrix for x64 and arm64)
+  # ============================================
+  build-linux:
+    name: build-linux (${{ matrix.runner }}, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Java (JNI headers)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q build-essential cmake
+
+      - name: Build native library
+        run: |
+          cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build native/build --config Release --parallel
+          mkdir -p "staged/linux-${{ matrix.arch }}"
+          cp "native/build/libopus4j.so" "staged/linux-${{ matrix.arch }}/libopus4j.so"
+          ls -lh "staged/linux-${{ matrix.arch }}/libopus4j.so"
+          SIZE=$(wc -c < "staged/linux-${{ matrix.arch }}/libopus4j.so")
+          if [ "$SIZE" -gt 1500000 ]; then
+            echo "Native binary unexpectedly large ($SIZE bytes); check ML flags"
+            exit 1
+          fi
+          nm -D --defined-only "staged/linux-${{ matrix.arch }}/libopus4j.so" | grep -E "opus_encoder_create|opus_encode|opus_decode|Java_io_github_lajczik_opus4j"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: opus4j-linux-${{ matrix.arch }}
+          path: staged/linux-${{ matrix.arch }}/libopus4j.so
+          retention-days: 7
+
+  # ============================================
+  # Collect all native libraries
+  # ============================================
+  collect-all-libraries:
+    name: Collect All Native Libraries
+    needs:
+      - build-windows
+      - build-macos
+      - build-linux
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: opus4j-*
+          path: native-libraries
+
+      - name: Organize files into natives/<platform>/ layout
+        run: |
+          mkdir -p collected/windows-x64 collected/windows-arm64 \
+                   collected/macos-x64 collected/macos-arm64 \
+                   collected/linux-x64 collected/linux-arm64
+          cp native-libraries/opus4j-windows-x64/opus4j.dll collected/windows-x64/
+          cp native-libraries/opus4j-windows-arm64/opus4j.dll collected/windows-arm64/
+          cp native-libraries/opus4j-macos-x64/libopus4j.dylib collected/macos-x64/
+          cp native-libraries/opus4j-macos-arm64/libopus4j.dylib collected/macos-arm64/
+          cp native-libraries/opus4j-linux-x64/libopus4j.so collected/linux-x64/
+          cp native-libraries/opus4j-linux-arm64/libopus4j.so collected/linux-arm64/
+          find collected -type f -exec ls -lh {} +
+
+      - name: Upload collected libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: opus4j-all-platforms
+          path: collected/
+          retention-days: 7
+
+      - name: Create checksums
+        run: |
+          (cd collected && sha256sum */* > ../SHA256SUMS)
+          cat SHA256SUMS
+
+      - name: Upload checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: opus4j-checksums
+          path: SHA256SUMS
+          retention-days: 7
