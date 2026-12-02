@@ -36,26 +36,32 @@ jobs:
         include:
           - os: windows-latest
             platform: windows-x64
+            java_dist: temurin
             ffm_java: '25'
             run_java8: true
           - os: windows-11-arm
             platform: windows-arm64
-            ffm_java: '23'
+            java_dist: microsoft
+            ffm_java: '25'
             run_java8: false
           - os: macos-15-intel
             platform: macos-x64
+            java_dist: temurin
             ffm_java: '25'
             run_java8: true
           - os: macos-latest
             platform: macos-arm64
+            java_dist: temurin
             ffm_java: '25'
             run_java8: false
           - os: ubuntu-22.04
             platform: linux-x64
+            java_dist: temurin
             ffm_java: '25'
             run_java8: true
           - os: ubuntu-22.04-arm
             platform: linux-arm64
+            java_dist: temurin
             ffm_java: '25'
             run_java8: false
 
@@ -67,13 +73,13 @@ jobs:
         if: matrix.run_java8
         uses: actions/setup-java@v6
         with:
-          distribution: 'temurin'
+          distribution: ${{ matrix.java_dist }}
           java-version: '8'
 
       - name: Setup JDK 21 and FFM JDK
         uses: actions/setup-java@v6
         with:
-          distribution: 'temurin'
+          distribution: ${{ matrix.java_dist }}
           java-version: |
             21
             ${{ matrix.ffm_java }}

@@ -16,6 +16,7 @@ import java.nio.ShortBuffer;
  */
 final class FfmOpusBackend implements OpusBackend {
     private static final Linker LINKER = Linker.nativeLinker();
+    private static final boolean HAS_JNI_BUFFER_ADDR;
 
     private static final MethodHandle MH_GET_VERSION_STRING;
     private static final MethodHandle MH_STRERROR;
@@ -100,6 +101,15 @@ final class FfmOpusBackend implements OpusBackend {
                 FunctionDescriptor.of(ValueLayout.JAVA_INT,
                         ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
                         ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
+
+        boolean jniAddrAvailable = false;
+        try {
+            ByteBuffer probe = ByteBuffer.allocateDirect(1);
+            jniAddrAvailable = JniOpusBackend.directBufferAddress(probe) != 0L;
+        } catch (Throwable ignored) {
+            jniAddrAvailable = false;
+        }
+        HAS_JNI_BUFFER_ADDR = jniAddrAvailable;
     }
 
     FfmOpusBackend() {
@@ -248,6 +258,18 @@ final class FfmOpusBackend implements OpusBackend {
         if (!pcm.isDirect() || !out.isDirect()) {
             throw new IllegalArgumentException("Both pcm and out buffers must be direct");
         }
+        if (HAS_JNI_BUFFER_ADDR) {
+            long pcmBase = JniOpusBackend.directBufferAddress(pcm);
+            long outBase = JniOpusBackend.directBufferAddress(out);
+            if (pcmBase != 0L && outBase != 0L) {
+                return encodeAddress(
+                        encoder,
+                        pcmBase + ((long) pcm.position() << 1),
+                        frameSize,
+                        outBase + out.position(),
+                        out.remaining());
+            }
+        }
         try {
             return (int) MH_ENCODE.invokeExact(
                     MemorySegment.ofAddress(encoder),
@@ -267,6 +289,18 @@ final class FfmOpusBackend implements OpusBackend {
         }
         if (!pcmBytes.isDirect() || !out.isDirect()) {
             throw new IllegalArgumentException("Both pcmBytes and out buffers must be direct");
+        }
+        if (HAS_JNI_BUFFER_ADDR) {
+            long pcmBase = JniOpusBackend.directBufferAddress(pcmBytes);
+            long outBase = JniOpusBackend.directBufferAddress(out);
+            if (pcmBase != 0L && outBase != 0L) {
+                return encodeAddress(
+                        encoder,
+                        pcmBase + pcmBytes.position(),
+                        frameSize,
+                        outBase + out.position(),
+                        out.remaining());
+            }
         }
         try {
             return (int) MH_ENCODE.invokeExact(
@@ -395,6 +429,30 @@ final class FfmOpusBackend implements OpusBackend {
         if (!pcmOut.isDirect() || (in != null && !in.isDirect())) {
             throw new IllegalArgumentException("Buffers must be direct");
         }
+        if (HAS_JNI_BUFFER_ADDR) {
+            long pcmOutBase = JniOpusBackend.directBufferAddress(pcmOut);
+            long inAddr = 0L;
+            int inLen = 0;
+            boolean ok = pcmOutBase != 0L;
+            if (ok && in != null) {
+                long inBase = JniOpusBackend.directBufferAddress(in);
+                if (inBase == 0L) {
+                    ok = false;
+                } else {
+                    inAddr = inBase + in.position();
+                    inLen = in.remaining();
+                }
+            }
+            if (ok) {
+                return decodeAddress(
+                        decoder,
+                        inAddr,
+                        inLen,
+                        pcmOutBase + ((long) pcmOut.position() << 1),
+                        frameSize,
+                        decodeFec);
+            }
+        }
         try {
             MemorySegment inSeg = in != null ? MemorySegment.ofBuffer(in) : MemorySegment.NULL;
             int inLen = in != null ? in.remaining() : 0;
@@ -417,6 +475,30 @@ final class FfmOpusBackend implements OpusBackend {
         }
         if (!pcmOutBytes.isDirect() || (in != null && !in.isDirect())) {
             throw new IllegalArgumentException("Buffers must be direct");
+        }
+        if (HAS_JNI_BUFFER_ADDR) {
+            long pcmOutBase = JniOpusBackend.directBufferAddress(pcmOutBytes);
+            long inAddr = 0L;
+            int inLen = 0;
+            boolean ok = pcmOutBase != 0L;
+            if (ok && in != null) {
+                long inBase = JniOpusBackend.directBufferAddress(in);
+                if (inBase == 0L) {
+                    ok = false;
+                } else {
+                    inAddr = inBase + in.position();
+                    inLen = in.remaining();
+                }
+            }
+            if (ok) {
+                return decodeAddress(
+                        decoder,
+                        inAddr,
+                        inLen,
+                        pcmOutBase + pcmOutBytes.position(),
+                        frameSize,
+                        decodeFec);
+            }
         }
         try {
             MemorySegment inSeg = in != null ? MemorySegment.ofBuffer(in) : MemorySegment.NULL;
